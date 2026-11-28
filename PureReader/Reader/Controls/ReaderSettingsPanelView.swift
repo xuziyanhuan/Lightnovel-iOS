@@ -36,6 +36,11 @@ public final class ReaderSettingsPanelView: UIView {
     private let sheetView = UIView()
     private let mainPageView = UIView()
     private let subPageContainer = UIView()
+    private lazy var sheetPanGesture: UIPanGestureRecognizer = {
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handleSheetPan(_:)))
+        pan.delegate = self
+        return pan
+    }()
 
     // Sub-page navigation header
     private let subHeaderView = UIView()
@@ -50,7 +55,7 @@ public final class ReaderSettingsPanelView: UIView {
     // Row 1: Brightness
     private let brightnessLabel = UILabel()
     private let sunLowIcon = UIImageView()
-    private let brightnessSlider = UISlider()
+    private let brightnessSlider = ReaderSlider()
     private let sunHighIcon = UIImageView()
     private let systemBrightnessPill = UIButton(type: .system)
 
@@ -98,7 +103,7 @@ public final class ReaderSettingsPanelView: UIView {
 
     // More Settings sub-page
     private let moreSubView = UIStackView()
-    private let moreDarkFollowRow = QidianSwitchRow(title: "深色模式跟随系统", subtitle: "随 iOS 外观自动切换浅色与暗夜黑")
+    private let moreDarkFollowRow = QidianSwitchRow(title: "深色模式跟随系统", subtitle: "随 iOS 外观自动切换浅色与深色主题")
     private let moreTapRow = QidianSwitchRow(title: "点击翻页", subtitle: "关闭后点击任意正文区域仅呼出菜单")
     private let moreOneHandRow = QidianSwitchRow(title: "左手点翻下页", subtitle: "单手握持时点击左侧也可翻下一页")
     private let moreIndentRow = QidianSwitchRow(title: "段首缩进两格", subtitle: "中文自然段首行自动空两格")
@@ -130,6 +135,7 @@ public final class ReaderSettingsPanelView: UIView {
         sheetView.layer.shadowRadius = 14
         sheetView.layer.shadowOffset = CGSize(width: 0, height: -2)
         sheetView.clipsToBounds = false
+        sheetView.addGestureRecognizer(sheetPanGesture)
         addSubview(sheetView)
 
         // Inner clip mask so rounded corners clip child views cleanly while outer shadow stays intact
@@ -159,9 +165,11 @@ public final class ReaderSettingsPanelView: UIView {
         sunLowIcon.image = UIImage(systemName: "sun.min", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13))
         sunLowIcon.contentMode = .scaleAspectFit
 
-        brightnessSlider.minimumValue = 0.08
+        brightnessSlider.minimumValue = 0.0
         brightnessSlider.maximumValue = 1.0
-        brightnessSlider.addTarget(self, action: #selector(onBrightnessChanged), for: .valueChanged)
+        brightnessSlider.onValueChanged = { [weak self] _ in
+            self?.onBrightnessChanged()
+        }
 
         sunHighIcon.image = UIImage(systemName: "sun.max", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15))
         sunHighIcon.contentMode = .scaleAspectFit
@@ -268,6 +276,7 @@ public final class ReaderSettingsPanelView: UIView {
         subHeaderView.addSubview(subCloseButton)
 
         subContentScrollView.showsVerticalScrollIndicator = false
+        subContentScrollView.delaysContentTouches = false
         subPageContainer.addSubview(subContentScrollView)
     }
 
@@ -416,9 +425,11 @@ public final class ReaderSettingsPanelView: UIView {
         brightnessLabel.textColor = theme.secondaryTextColor
         sunLowIcon.tintColor = theme.secondaryTextColor
         sunHighIcon.tintColor = theme.secondaryTextColor
-        brightnessSlider.value = Float(settings.brightness)
-        brightnessSlider.minimumTrackTintColor = theme.highlightColor
-        brightnessSlider.maximumTrackTintColor = theme.separatorColor
+        if !brightnessSlider.isDraggingSlider {
+            let liveScreenBrightness = window?.windowScene?.screen.brightness ?? UIScreen.main.brightness
+            brightnessSlider.value = Float(settings.followSystemBrightness ? liveScreenBrightness : settings.brightness)
+        }
+        brightnessSlider.applyTheme(theme)
         styleSurfaceButton(systemBrightnessPill, selected: settings.followSystemBrightness, surfaceBg: surfaceBg, theme: theme)
 
         // Row 2: Font Size & Font Entry
@@ -489,7 +500,10 @@ public final class ReaderSettingsPanelView: UIView {
     public override func layoutSubviews() {
         super.layoutSubviews()
         dimView.frame = bounds
-        layoutSheet(visible: isPanelVisible)
+        layoutSheetGeometry()
+        if !isPanelVisible, sheetView.layer.animationKeys() == nil {
+            sheetView.transform = CGAffineTransform(translationX: 0, y: activeSheetHeight())
+        }
     }
 
     private func activeSheetHeight() -> CGFloat {
@@ -497,14 +511,12 @@ public final class ReaderSettingsPanelView: UIView {
         return min(bounds.height * 0.72, base + safeAreaInsets.bottom)
     }
 
-    private func layoutSheet(visible: Bool) {
+    /// Uses `bounds` + `center` so `sheetView.transform` animations (mirroring `QDNewReaderSettingViewController`)
+    /// never fight frame layout or cause snapping.
+    private func layoutSheetGeometry() {
         let h = activeSheetHeight()
-        sheetView.frame = CGRect(
-            x: 0,
-            y: visible ? (bounds.height - h) : bounds.height,
-            width: bounds.width,
-            height: h
-        )
+        sheetView.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: h)
+        sheetView.center = CGPoint(x: bounds.width / 2, y: bounds.height - h / 2)
         mainPageView.frame = sheetView.bounds
         subPageContainer.frame = sheetView.bounds
 
@@ -528,7 +540,7 @@ public final class ReaderSettingsPanelView: UIView {
         sunLowIcon.frame = CGRect(x: contentX, y: r1Y + 7, width: 16, height: 16)
         sunHighIcon.frame = CGRect(x: systemBrightnessPill.frame.minX - 12 - 18, y: r1Y + 6, width: 18, height: 18)
         let sliderX = sunLowIcon.frame.maxX + 8
-        brightnessSlider.frame = CGRect(x: sliderX, y: r1Y, width: max(40, sunHighIcon.frame.minX - 8 - sliderX), height: r1H)
+        brightnessSlider.frame = CGRect(x: sliderX, y: r1Y - 2, width: max(40, sunHighIcon.frame.minX - 8 - sliderX), height: r1H + 4)
 
         // Row 2: Font Size & Font Entry (y = 68)
         let r2Y: CGFloat = 68
@@ -555,8 +567,9 @@ public final class ReaderSettingsPanelView: UIView {
         funcStack.frame = CGRect(x: pad, y: r4Y, width: w - pad * 2, height: r4H)
     }
 
-    private func layoutSubPageContents() {
-        let w = subPageContainer.bounds.width
+    private func layoutSubPageContents(targetSheetHeight: CGFloat? = nil) {
+        let w = bounds.width > 0 ? bounds.width : subPageContainer.bounds.width
+        let h = targetSheetHeight ?? subPageContainer.bounds.height
         let headerH: CGFloat = 48
         subHeaderView.frame = CGRect(x: 0, y: 0, width: w, height: headerH)
         subBackButton.frame = CGRect(x: 8, y: 4, width: 40, height: 40)
@@ -565,11 +578,11 @@ public final class ReaderSettingsPanelView: UIView {
         subHeaderSeparator.frame = CGRect(x: 0, y: headerH - 0.5, width: w, height: 0.5)
 
         let scrollY = headerH
-        let scrollH = max(40, subPageContainer.bounds.height - scrollY - safeAreaInsets.bottom)
+        let scrollH = max(40, h - scrollY - safeAreaInsets.bottom)
         subContentScrollView.frame = CGRect(x: 0, y: scrollY, width: w, height: scrollH)
 
         let pad: CGFloat = 18
-        let contentW = w - pad * 2
+        let contentW = max(40, w - pad * 2)
         let activeStack: UIStackView
         switch currentPage {
         case .fontAndLayout: activeStack = fontSubView
@@ -592,19 +605,34 @@ public final class ReaderSettingsPanelView: UIView {
     public func show(animated: Bool = true) {
         currentPage = .main
         mainPageView.isHidden = false
+        mainPageView.alpha = 1
+        mainPageView.transform = .identity
         subPageContainer.isHidden = true
+        subPageContainer.alpha = 1
+        subPageContainer.transform = .identity
         isHidden = false
-        isPanelVisible = false
-        layoutSheet(visible: false)
-        dimView.alpha = 0
+
+        UIView.performWithoutAnimation {
+            self.isPanelVisible = false
+            self.layoutSheetGeometry()
+            self.sheetView.transform = CGAffineTransform(translationX: 0, y: self.activeSheetHeight())
+            self.dimView.alpha = 0
+            self.layoutIfNeeded()
+        }
 
         isPanelVisible = true
         let animations = {
             self.dimView.alpha = 1
-            self.layoutSheet(visible: true)
+            self.sheetView.transform = .identity
         }
         if animated {
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut], animations: animations)
+            // Mirrors QDNewReaderSettingViewController: 0.30s easeInOut transform slide-up
+            UIView.animate(
+                withDuration: 0.30,
+                delay: 0,
+                options: [.curveEaseInOut, .beginFromCurrentState],
+                animations: animations
+            )
         } else {
             animations()
         }
@@ -612,14 +640,23 @@ public final class ReaderSettingsPanelView: UIView {
 
     public func hide(animated: Bool = true, completion: (() -> Void)? = nil) {
         isPanelVisible = false
+        let targetY = activeSheetHeight()
         let animations = {
             self.dimView.alpha = 0
-            self.layoutSheet(visible: false)
+            self.sheetView.transform = CGAffineTransform(translationX: 0, y: targetY)
         }
         if animated {
-            UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseIn], animations: animations) { _ in
-                self.isHidden = true
-                self.currentPage = .main
+            // Mirrors QDNewReaderSettingViewController: 0.30s easeInOut transform slide-down
+            UIView.animate(
+                withDuration: 0.30,
+                delay: 0,
+                options: [.curveEaseInOut, .beginFromCurrentState],
+                animations: animations
+            ) { _ in
+                if !self.isPanelVisible {
+                    self.isHidden = true
+                    self.currentPage = .main
+                }
                 completion?()
             }
         } else {
@@ -651,8 +688,8 @@ public final class ReaderSettingsPanelView: UIView {
 
         if isMain {
             mainPageView.alpha = 0
-            UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut], animations: {
-                self.layoutSheet(visible: true)
+            UIView.animate(withDuration: 0.30, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState], animations: {
+                self.layoutSheetGeometry()
                 self.mainPageView.alpha = 1
                 self.subPageContainer.alpha = 0
             }) { _ in
@@ -660,15 +697,51 @@ public final class ReaderSettingsPanelView: UIView {
                 self.subPageContainer.alpha = 1
             }
         } else {
-            subPageContainer.alpha = 0
-            UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut], animations: {
-                self.layoutSheet(visible: true)
+            // Pre-layout incoming sub-page & its Auto Layout stack outside the animation block
+            // so first-time entry never animates child views from `.zero` horizontally across the sheet.
+            UIView.performWithoutAnimation {
+                self.layoutSubPageContents(targetSheetHeight: self.activeSheetHeight())
+                self.subPageContainer.layoutIfNeeded()
+                self.subPageContainer.alpha = 0
+            }
+            UIView.animate(withDuration: 0.30, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState], animations: {
+                self.layoutSheetGeometry()
                 self.mainPageView.alpha = 0
                 self.subPageContainer.alpha = 1
             }) { _ in
                 self.mainPageView.isHidden = true
                 self.mainPageView.alpha = 1
             }
+        }
+    }
+
+    // MARK: - Interactive Pan-to-Dismiss (`QDReaderSettingBaseSettingView.panSelf:`)
+
+    @objc private func handleSheetPan(_ gesture: UIPanGestureRecognizer) {
+        let translation = gesture.translation(in: self)
+        let velocity = gesture.velocity(in: self)
+        let sheetH = activeSheetHeight()
+
+        switch gesture.state {
+        case .changed:
+            let dy = max(0, translation.y)
+            sheetView.transform = CGAffineTransform(translationX: 0, y: dy)
+        case .ended, .cancelled:
+            if translation.y > sheetH * 0.28 || velocity.y > 500 {
+                delegate?.settingsPanelDidRequestDismiss(self)
+            } else {
+                UIView.animate(
+                    withDuration: 0.26,
+                    delay: 0,
+                    usingSpringWithDamping: 0.86,
+                    initialSpringVelocity: 0.4,
+                    options: [.beginFromCurrentState, .allowUserInteraction]
+                ) {
+                    self.sheetView.transform = .identity
+                }
+            }
+        default:
+            break
         }
     }
 
@@ -689,6 +762,9 @@ public final class ReaderSettingsPanelView: UIView {
 
     @objc private func onToggleSystemBrightness() {
         settings.followSystemBrightness.toggle()
+        if !settings.followSystemBrightness {
+            settings.brightness = CGFloat(brightnessSlider.value)
+        }
         configure(with: settings)
         delegate?.settingsPanel(self, didUpdate: settings, requiresRepagination: false)
     }
@@ -756,6 +832,34 @@ public final class ReaderSettingsPanelView: UIView {
         settings.firstLineIndent = isOn
         configure(with: settings)
         delegate?.settingsPanel(self, didUpdate: settings, requiresRepagination: true)
+    }
+}
+
+extension ReaderSettingsPanelView: UIGestureRecognizerDelegate {
+    public override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === sheetPanGesture else {
+            return super.gestureRecognizerShouldBegin(gestureRecognizer)
+        }
+        let velocity = sheetPanGesture.velocity(in: self)
+        guard abs(velocity.y) > abs(velocity.x), velocity.y > 0 else {
+            return false
+        }
+        if currentPage != .main, subContentScrollView.contentOffset.y > 1 {
+            return false
+        }
+        return true
+    }
+
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === sheetPanGesture else { return true }
+        var view: UIView? = touch.view
+        while let current = view, current !== sheetView {
+            if current is ReaderSlider || current is UISwitch {
+                return false
+            }
+            view = current.superview
+        }
+        return true
     }
 }
 
@@ -943,11 +1047,11 @@ private final class QidianSteppedSliderRow: UIView {
     private let valueLabel = UILabel()
     private let minEndLabel = UILabel()
     private let maxEndLabel = UILabel()
-    private let sliderControl: QidianDiscreteSlider
+    private let sliderControl: ReaderSlider
 
     init(title: String, stepNames: [String]) {
         self.stepNames = stepNames
-        self.sliderControl = QidianDiscreteSlider(stepCount: stepNames.count)
+        self.sliderControl = ReaderSlider(numberOfSteps: stepNames.count)
         super.init(frame: .zero)
 
         layer.cornerRadius = 12
@@ -971,11 +1075,10 @@ private final class QidianSteppedSliderRow: UIView {
         maxEndLabel.translatesAutoresizingMaskIntoConstraints = false
 
         sliderControl.translatesAutoresizingMaskIntoConstraints = false
-        sliderControl.onStepSelected = { [weak self] idx in
+        sliderControl.onValueChanged = { [weak self] value in
             guard let self else { return }
-            if idx >= 0, idx < self.stepNames.count {
-                self.valueLabel.text = self.stepNames[idx]
-            }
+            let idx = min(max(0, Int(round(value))), self.stepNames.count - 1)
+            self.valueLabel.text = self.stepNames[idx]
             self.onStepChanged?(idx)
         }
 
@@ -990,16 +1093,16 @@ private final class QidianSteppedSliderRow: UIView {
 
             minEndLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -13),
             minEndLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
-            minEndLabel.widthAnchor.constraint(equalToConstant: 36),
+            minEndLabel.widthAnchor.constraint(equalToConstant: 38),
 
             maxEndLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -13),
             maxEndLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            maxEndLabel.widthAnchor.constraint(equalToConstant: 36),
+            maxEndLabel.widthAnchor.constraint(equalToConstant: 38),
 
             sliderControl.centerYAnchor.constraint(equalTo: minEndLabel.centerYAnchor),
             sliderControl.leadingAnchor.constraint(equalTo: minEndLabel.trailingAnchor, constant: 6),
             sliderControl.trailingAnchor.constraint(equalTo: maxEndLabel.leadingAnchor, constant: -6),
-            sliderControl.heightAnchor.constraint(equalToConstant: 32)
+            sliderControl.heightAnchor.constraint(equalToConstant: 34)
         ])
     }
 
@@ -1016,110 +1119,10 @@ private final class QidianSteppedSliderRow: UIView {
         if selectedIndex >= 0, selectedIndex < stepNames.count {
             valueLabel.text = stepNames[selectedIndex]
         }
-        sliderControl.selectedIndex = selectedIndex
-        sliderControl.activeTrackColor = theme.highlightColor
-        sliderControl.inactiveTrackColor = theme.separatorColor
-        sliderControl.thumbFillColor = theme.isDark ? UIColor(white: 0.92, alpha: 1) : .white
-        sliderControl.setNeedsDisplay()
-    }
-}
-
-private final class QidianDiscreteSlider: UIControl {
-    var onStepSelected: ((Int) -> Void)?
-
-    let stepCount: Int
-    var selectedIndex: Int = 0 {
-        didSet { setNeedsDisplay() }
-    }
-    var activeTrackColor: UIColor = .systemRed
-    var inactiveTrackColor: UIColor = .systemGray4
-    var thumbFillColor: UIColor = .white
-
-    private let thumbRadius: CGFloat = 9.5
-
-    init(stepCount: Int) {
-        self.stepCount = max(2, stepCount)
-        super.init(frame: .zero)
-        backgroundColor = .clear
-        isOpaque = false
-        contentMode = .redraw
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        setNeedsDisplay()
-    }
-
-    private func xForStep(_ idx: Int) -> CGFloat {
-        let usableW = max(1, bounds.width - thumbRadius * 2)
-        let ratio = CGFloat(idx) / CGFloat(stepCount - 1)
-        return thumbRadius + usableW * ratio
-    }
-
-    override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        let midY = bounds.midY
-        let startX = xForStep(0)
-        let endX = xForStep(stepCount - 1)
-        let thumbX = xForStep(max(0, min(stepCount - 1, selectedIndex)))
-
-        // Base inactive track
-        let trackH: CGFloat = 3.5
-        let fullTrack = UIBezierPath(roundedRect: CGRect(x: startX, y: midY - trackH / 2, width: endX - startX, height: trackH), cornerRadius: trackH / 2)
-        inactiveTrackColor.setFill()
-        fullTrack.fill()
-
-        // Active filled track up to thumb
-        let activeTrack = UIBezierPath(roundedRect: CGRect(x: startX, y: midY - trackH / 2, width: max(0, thumbX - startX), height: trackH), cornerRadius: trackH / 2)
-        activeTrackColor.setFill()
-        activeTrack.fill()
-
-        // Discrete step tick dots
-        for i in 0..<stepCount {
-            let cx = xForStep(i)
-            let dotR: CGFloat = 2.6
-            let dotRect = CGRect(x: cx - dotR, y: midY - dotR, width: dotR * 2, height: dotR * 2)
-            (i <= selectedIndex ? activeTrackColor : inactiveTrackColor).setFill()
-            ctx.fillEllipse(in: dotRect)
+        if !sliderControl.isDraggingSlider {
+            sliderControl.value = Float(selectedIndex)
         }
-
-        // Crisp circular thumb with subtle shadow
-        ctx.saveGState()
-        ctx.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 4, color: UIColor.black.withAlphaComponent(0.22).cgColor)
-        let thumbRect = CGRect(x: thumbX - thumbRadius, y: midY - thumbRadius, width: thumbRadius * 2, height: thumbRadius * 2)
-        thumbFillColor.setFill()
-        ctx.fillEllipse(in: thumbRect)
-        ctx.restoreGState()
-
-        activeTrackColor.withAlphaComponent(0.35).setStroke()
-        let border = UIBezierPath(ovalIn: thumbRect.insetBy(dx: 0.5, dy: 0.5))
-        border.lineWidth = 0.75
-        border.stroke()
-    }
-
-    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        updateIndex(for: touch.location(in: self))
-        return true
-    }
-
-    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        updateIndex(for: touch.location(in: self))
-        return true
-    }
-
-    private func updateIndex(for point: CGPoint) {
-        let usableW = max(1, bounds.width - thumbRadius * 2)
-        let normalized = max(0, min(1, (point.x - thumbRadius) / usableW))
-        let newIndex = Int(round(normalized * CGFloat(stepCount - 1)))
-        if newIndex != selectedIndex {
-            selectedIndex = newIndex
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            onStepSelected?(newIndex)
-        }
+        sliderControl.applyTheme(theme)
     }
 }
 #endif

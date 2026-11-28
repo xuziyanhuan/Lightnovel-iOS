@@ -24,11 +24,15 @@ public final class ReaderViewController: UIViewController {
     private weak var previousPopGestureDelegate: UIGestureRecognizerDelegate?
 
     // Overlays
-    private let brightnessDimOverlay = UIView()
     private let retryChapterButton = UIButton(type: .system)
     private let menuOverlay = ReaderMenuOverlayView()
     private let settingsPanel = ReaderSettingsPanelView()
     private let toastLabel = UILabel()
+
+    // Native hardware brightness tracking (restored when leaving reader or backgrounding)
+    private var savedSystemBrightness: CGFloat?
+    private var hasOverriddenSystemBrightness = false
+    private var isApplyingReaderBrightness = false
 
     private var isMenuShown = false
     private var initialLoaded = false
@@ -55,7 +59,7 @@ public final class ReaderViewController: UIViewController {
     }
 
     public override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation {
-        .fade
+        .slide
     }
 
     public override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -72,11 +76,6 @@ public final class ReaderViewController: UIViewController {
 
         view.backgroundColor = settings.theme.makeBackgroundPatternColor()
         store.markBookOpened(book.id)
-
-        // Dimming overlay for non-destructive brightness control
-        brightnessDimOverlay.isUserInteractionEnabled = false
-        brightnessDimOverlay.backgroundColor = .black
-        view.addSubview(brightnessDimOverlay)
 
         // Floating retry button shown only when the active online chapter failed to load (e.g. transient 429)
         var retryConfig = UIButton.Configuration.filled()
@@ -134,25 +133,52 @@ public final class ReaderViewController: UIViewController {
             name: UIApplication.didBecomeActiveNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(onScreenBrightnessDidChange),
+            name: UIScreen.brightnessDidChangeNotification,
+            object: nil
+        )
     }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
     }
 
+    private var activeScreen: UIScreen {
+        view.window?.windowScene?.screen ?? UIScreen.main
+    }
+
     @objc private func onAppWillResignActive() {
         // Save locally only (pulling down Notification/Control Center or Face ID prompts should not hit WebDAV)
         persistCurrentProgress(pushToCloud: false)
+        restoreSystemBrightnessIfNeeded()
     }
 
     @objc private func onAppDidEnterBackground() {
         // Flush dirty progress & settings only when truly backgrounded (Apple Books cadence)
         persistCurrentProgress(pushToCloud: true, immediate: true)
         flushPendingSettingsSyncIfNeeded()
+        restoreSystemBrightnessIfNeeded()
     }
 
     @objc private func onAppDidBecomeActive() {
         syncThemeWithSystemAppearanceIfNeeded()
+        savedSystemBrightness = activeScreen.brightness
+        applyBrightness()
+        if settingsPanel.isPanelVisible {
+            settingsPanel.configure(with: settings)
+        }
+    }
+
+    @objc private func onScreenBrightnessDidChange() {
+        guard !isApplyingReaderBrightness else { return }
+        if settings.followSystemBrightness {
+            savedSystemBrightness = activeScreen.brightness
+            if settingsPanel.isPanelVisible {
+                settingsPanel.configure(with: settings)
+            }
+        }
     }
 
     public override func viewWillAppear(_ animated: Bool) {
@@ -165,10 +191,15 @@ public final class ReaderViewController: UIViewController {
             popGesture.delegate = self
             popGesture.isEnabled = true
         }
+        if !hasOverriddenSystemBrightness {
+            savedSystemBrightness = activeScreen.brightness
+        }
+        applyBrightness()
     }
 
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        restoreSystemBrightnessIfNeeded()
         persistCurrentProgress(pushToCloud: true, immediate: true)
         flushPendingSettingsSyncIfNeeded()
     }
@@ -205,7 +236,6 @@ public final class ReaderViewController: UIViewController {
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        brightnessDimOverlay.frame = view.bounds
         menuOverlay.frame = view.bounds
         settingsPanel.frame = view.bounds
         layoutRetryButton()
@@ -420,11 +450,27 @@ public final class ReaderViewController: UIViewController {
 
     private func applyBrightness() {
         if settings.followSystemBrightness {
-            brightnessDimOverlay.alpha = 0
+            restoreSystemBrightnessIfNeeded()
         } else {
-            let clamped = max(0.08, min(1.0, settings.brightness))
-            brightnessDimOverlay.alpha = (1.0 - clamped) * 0.72
+            if !hasOverriddenSystemBrightness {
+                savedSystemBrightness = activeScreen.brightness
+            }
+            let clamped = max(0.0, min(1.0, settings.brightness))
+            isApplyingReaderBrightness = true
+            activeScreen.brightness = clamped
+            isApplyingReaderBrightness = false
+            hasOverriddenSystemBrightness = true
         }
+    }
+
+    private func restoreSystemBrightnessIfNeeded() {
+        guard hasOverriddenSystemBrightness else { return }
+        if let saved = savedSystemBrightness {
+            isApplyingReaderBrightness = true
+            activeScreen.brightness = saved
+            isApplyingReaderBrightness = false
+        }
+        hasOverriddenSystemBrightness = false
     }
 
     private func persistCurrentProgress(pushToCloud: Bool = false, immediate: Bool = false) {
@@ -504,17 +550,21 @@ public final class ReaderViewController: UIViewController {
 
     private func showMenu() {
         isMenuShown = true
-        setNeedsStatusBarAppearanceUpdate()
+        UIView.animate(withDuration: 0.30, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+            self.setNeedsStatusBarAppearanceUpdate()
+        }
         setNeedsUpdateOfHomeIndicatorAutoHidden()
         refreshMenuIfVisible()
         menuOverlay.show(animated: true)
     }
 
-    private func hideMenu(completion: (() -> Void)? = nil) {
+    private func hideMenu(duration: TimeInterval = 0.40, completion: (() -> Void)? = nil) {
         isMenuShown = false
-        setNeedsStatusBarAppearanceUpdate()
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState]) {
+            self.setNeedsStatusBarAppearanceUpdate()
+        }
         setNeedsUpdateOfHomeIndicatorAutoHidden()
-        menuOverlay.hide(animated: true, completion: completion)
+        menuOverlay.hide(animated: true, duration: duration, completion: completion)
     }
 
     private func refreshMenuIfVisible() {
@@ -694,11 +744,10 @@ extension ReaderViewController: ReaderMenuOverlayDelegate {
     }
 
     public func menuDidTapSettings(_ menu: ReaderMenuOverlayView) {
-        hideMenu { [weak self] in
-            guard let self else { return }
-            self.settingsPanel.configure(with: self.settings)
-            self.settingsPanel.show(animated: true)
-        }
+        // Mirrors QDNewReaderSettingViewController: dismiss bars and slide settings sheet up simultaneously in 0.30s
+        hideMenu(duration: 0.30)
+        settingsPanel.configure(with: settings)
+        settingsPanel.show(animated: true)
     }
 
     public func menuDidRequestDismiss(_ menu: ReaderMenuOverlayView) {
@@ -714,6 +763,9 @@ extension ReaderViewController: ReaderSettingsPanelDelegate {
         store.saveSettings(settings)
         hasPendingSettingsSync = true
         applyBrightness()
+        if newSettings.followSystemBrightness {
+            panel.configure(with: settings)
+        }
         if requiresRepagination {
             repaginatePreservingPosition()
         }

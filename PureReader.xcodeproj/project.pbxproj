@@ -24,6 +24,7 @@
 		7693CE31802F2724C469C21B /* CatalogDrawerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D98547E36DB577A7990FF95 /* CatalogDrawerViewController.swift */; };
 		3AD544CED528356821B73074 /* ReaderMenuOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 560823311FBA672949398401 /* ReaderMenuOverlayView.swift */; };
 		4A0ED1D1EAF323CDF18973C3 /* ReaderSettingsPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A703F2BBCC7AD8F4E3752F22 /* ReaderSettingsPanelView.swift */; };
+		9B8C7D6E5F4A3B2C1D0E9F8A /* ReaderSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A7B6C5D4E3F2A1B0C9D8E7F /* ReaderSlider.swift */; };
 		C60184A99F421B1D0F615C64 /* CoverPageContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF1CB1FFDE6E3610E8B5B8FC /* CoverPageContainer.swift */; };
 		B21605BB30813F7E9FB11D26 /* CurlPageContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E148A41BA4160B84CC2ED1EA /* CurlPageContainer.swift */; };
 		EF5D93C0714CC31AD54B1124 /* InstantPageContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F8A80249904FA335D9B1948 /* InstantPageContainer.swift */; };
@@ -64,6 +65,7 @@
 		3D98547E36DB577A7990FF95 /* CatalogDrawerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CatalogDrawerViewController.swift"; path = "PureReader/Reader/Controls/CatalogDrawerViewController.swift"; sourceTree = SOURCE_ROOT; };
 		560823311FBA672949398401 /* ReaderMenuOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReaderMenuOverlayView.swift"; path = "PureReader/Reader/Controls/ReaderMenuOverlayView.swift"; sourceTree = SOURCE_ROOT; };
 		A703F2BBCC7AD8F4E3752F22 /* ReaderSettingsPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReaderSettingsPanelView.swift"; path = "PureReader/Reader/Controls/ReaderSettingsPanelView.swift"; sourceTree = SOURCE_ROOT; };
+		8A7B6C5D4E3F2A1B0C9D8E7F /* ReaderSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReaderSlider.swift"; path = "PureReader/Reader/Controls/ReaderSlider.swift"; sourceTree = SOURCE_ROOT; };
 		AF1CB1FFDE6E3610E8B5B8FC /* CoverPageContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CoverPageContainer.swift"; path = "PureReader/Reader/Flip/CoverPageContainer.swift"; sourceTree = SOURCE_ROOT; };
 		E148A41BA4160B84CC2ED1EA /* CurlPageContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CurlPageContainer.swift"; path = "PureReader/Reader/Flip/CurlPageContainer.swift"; sourceTree = SOURCE_ROOT; };
 		7F8A80249904FA335D9B1948 /* InstantPageContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InstantPageContainer.swift"; path = "PureReader/Reader/Flip/InstantPageContainer.swift"; sourceTree = SOURCE_ROOT; };
@@ -199,6 +201,7 @@
 				3D98547E36DB577A7990FF95,
 				560823311FBA672949398401,
 				A703F2BBCC7AD8F4E3752F22,
+				8A7B6C5D4E3F2A1B0C9D8E7F,
 			);
 			name = "Controls";
 			sourceTree = "<group>";
@@ -299,6 +302,7 @@
 				7693CE31802F2724C469C21B /* CatalogDrawerViewController.swift in Sources */,
 				3AD544CED528356821B73074 /* ReaderMenuOverlayView.swift in Sources */,
 				4A0ED1D1EAF323CDF18973C3 /* ReaderSettingsPanelView.swift in Sources */,
+				9B8C7D6E5F4A3B2C1D0E9F8A /* ReaderSlider.swift in Sources */,
 				C60184A99F421B1D0F615C64 /* CoverPageContainer.swift in Sources */,
 				B21605BB30813F7E9FB11D26 /* CurlPageContainer.swift in Sources */,
 				EF5D93C0714CC31AD54B1124 /* InstantPageContainer.swift in Sources */,
@@ -348,11 +352,11 @@
 		A3FD2624D90AA76C1E18FB70 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "PureReader/App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.PureReader;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -361,11 +365,11 @@
 		CB4CAEBFF1A865FD02635BC0 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "PureReader/App/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.PureReader;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

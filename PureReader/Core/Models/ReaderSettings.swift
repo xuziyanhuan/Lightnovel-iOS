@@ -171,7 +171,9 @@ public struct ReaderSettings: Codable, Equatable {
     public var themeID: ReaderThemeID
     /// Remembers the last light theme so switching out of dark mode restores it cleanly.
     public var lastLightThemeID: ReaderThemeID
-    /// When true, automatically switches between `lastLightThemeID` and `.dark` following iOS appearance.
+    /// Remembers the last dark theme (夜间 / 雅黑 / 墨绿) so switching back to dark mode restores it cleanly.
+    public var lastDarkThemeID: ReaderThemeID
+    /// When true, automatically switches between `lastLightThemeID` and `lastDarkThemeID` following iOS appearance.
     public var followSystemDarkMode: Bool
     public var flipMode: FlipMode
     /// 0.0 ... 1.0 when `followSystemBrightness` is false.
@@ -185,7 +187,7 @@ public struct ReaderSettings: Codable, Equatable {
     public var firstLineIndent: Bool
 
     /// Default matches Qidian 5.9.486 defaults:
-    /// - White theme (`#F6F6F6` / `#262626`)
+    /// - 雅白 theme (`#ECEEF0` / `#262626`), with 夜间 (`#393939`) as default dark theme
     /// - Line spacing `合适` (`1.55×`)
     /// - Margin `合适` (`24pt` on iPhone, `36pt` on iPad)
     public static let `default` = ReaderSettings(
@@ -195,6 +197,7 @@ public struct ReaderSettings: Codable, Equatable {
         margin: .standard,
         themeID: .white,
         lastLightThemeID: .white,
+        lastDarkThemeID: .night,
         followSystemDarkMode: false,
         flipMode: .curl,
         brightness: 0.65,
@@ -204,6 +207,56 @@ public struct ReaderSettings: Codable, Equatable {
         firstLineIndent: true
     )
 
+    public init(
+        fontSize: CGFloat,
+        fontFamily: ReaderFontFamily,
+        lineSpacing: LineSpacingPreset,
+        margin: PageMarginPreset,
+        themeID: ReaderThemeID,
+        lastLightThemeID: ReaderThemeID,
+        lastDarkThemeID: ReaderThemeID = .night,
+        followSystemDarkMode: Bool,
+        flipMode: FlipMode,
+        brightness: CGFloat,
+        followSystemBrightness: Bool,
+        tapToTurnPage: Bool,
+        singleHandMode: Bool,
+        firstLineIndent: Bool
+    ) {
+        self.fontSize = fontSize
+        self.fontFamily = fontFamily
+        self.lineSpacing = lineSpacing
+        self.margin = margin
+        self.themeID = themeID
+        self.lastLightThemeID = lastLightThemeID
+        self.lastDarkThemeID = lastDarkThemeID
+        self.followSystemDarkMode = followSystemDarkMode
+        self.flipMode = flipMode
+        self.brightness = brightness
+        self.followSystemBrightness = followSystemBrightness
+        self.tapToTurnPage = tapToTurnPage
+        self.singleHandMode = singleHandMode
+        self.firstLineIndent = firstLineIndent
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fontSize = try c.decodeIfPresent(CGFloat.self, forKey: .fontSize) ?? Self.default.fontSize
+        fontFamily = try c.decodeIfPresent(ReaderFontFamily.self, forKey: .fontFamily) ?? Self.default.fontFamily
+        lineSpacing = try c.decodeIfPresent(LineSpacingPreset.self, forKey: .lineSpacing) ?? Self.default.lineSpacing
+        margin = try c.decodeIfPresent(PageMarginPreset.self, forKey: .margin) ?? Self.default.margin
+        themeID = try c.decodeIfPresent(ReaderThemeID.self, forKey: .themeID) ?? Self.default.themeID
+        lastLightThemeID = try c.decodeIfPresent(ReaderThemeID.self, forKey: .lastLightThemeID) ?? Self.default.lastLightThemeID
+        lastDarkThemeID = try c.decodeIfPresent(ReaderThemeID.self, forKey: .lastDarkThemeID) ?? Self.default.lastDarkThemeID
+        followSystemDarkMode = try c.decodeIfPresent(Bool.self, forKey: .followSystemDarkMode) ?? Self.default.followSystemDarkMode
+        flipMode = try c.decodeIfPresent(FlipMode.self, forKey: .flipMode) ?? Self.default.flipMode
+        brightness = try c.decodeIfPresent(CGFloat.self, forKey: .brightness) ?? Self.default.brightness
+        followSystemBrightness = try c.decodeIfPresent(Bool.self, forKey: .followSystemBrightness) ?? Self.default.followSystemBrightness
+        tapToTurnPage = try c.decodeIfPresent(Bool.self, forKey: .tapToTurnPage) ?? Self.default.tapToTurnPage
+        singleHandMode = try c.decodeIfPresent(Bool.self, forKey: .singleHandMode) ?? Self.default.singleHandMode
+        firstLineIndent = try c.decodeIfPresent(Bool.self, forKey: .firstLineIndent) ?? Self.default.firstLineIndent
+    }
+
     public var theme: ReaderTheme {
         ReaderTheme.theme(for: themeID)
     }
@@ -211,17 +264,20 @@ public struct ReaderSettings: Codable, Equatable {
     public mutating func toggleNightMode() {
         followSystemDarkMode = false
         if theme.isDark {
+            lastDarkThemeID = themeID
             themeID = lastLightThemeID
         } else {
             lastLightThemeID = themeID
-            themeID = .dark
+            themeID = lastDarkThemeID
         }
     }
 
     public mutating func selectTheme(_ id: ReaderThemeID) {
         followSystemDarkMode = false
         themeID = id
-        if !ReaderTheme.theme(for: id).isDark {
+        if ReaderTheme.theme(for: id).isDark {
+            lastDarkThemeID = id
+        } else {
             lastLightThemeID = id
         }
     }
@@ -231,9 +287,11 @@ public struct ReaderSettings: Codable, Equatable {
     @discardableResult
     public mutating func applySystemDarkMode(isSystemDark: Bool) -> Bool {
         guard followSystemDarkMode else { return false }
-        let target: ReaderThemeID = isSystemDark ? .dark : lastLightThemeID
+        let target: ReaderThemeID = isSystemDark ? lastDarkThemeID : lastLightThemeID
         guard themeID != target else { return false }
-        if !theme.isDark {
+        if theme.isDark {
+            lastDarkThemeID = themeID
+        } else {
             lastLightThemeID = themeID
         }
         themeID = target

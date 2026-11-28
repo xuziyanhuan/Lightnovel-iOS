@@ -3,17 +3,19 @@ import Foundation
 import UIKit
 #endif
 
-/// Reader color & paper-texture themes referencing Qidian Reader's `readerTheme` palettes.
+/// Reader color & paper-texture themes aligned with Qidian Reader's 10 system backgrounds:
+/// 雅白 / 夜间 / 雅黑 / 青瓷 / 木纹 / 牛皮纸 / 梅子 / 亚麻 / 纯白 / 墨绿
 public enum ReaderThemeID: String, Codable, CaseIterable {
-    case white      // -1 默认白
+    case white      // -1 雅白
+    case night      // -7 夜间（深炭灰）
+    case dark       // -8 雅黑（纯黑）
+    case jade       // -3 青瓷
+    case wood       // -6 木纹
+    case kraft      // -5 牛皮纸
+    case plum       // -4 梅子
+    case linen      // -2 亚麻
     case pureWhite  // -10 纯白
-    case linen      // -2 羊皮纸/暖黄
-    case jade       // -3 护眼绿
-    case plum       // -4 樱花粉
-    case kraft      // -5 牛皮纸（含纸纹）
-    case wood       // -6 古木卷（含木纹）
-    case dark       // -8 暗夜黑
-    case darkGreen  // -9 墨绿夜
+    case darkGreen  // -9 墨绿
 }
 
 public enum ReaderPaperTexture: String, Codable {
@@ -36,7 +38,7 @@ public struct ReaderTheme: Equatable {
     public static let allThemes: [ReaderTheme] = [
         ReaderTheme(
             id: .white,
-            displayName: "素雅白",
+            displayName: "雅白",
             backgroundHex: "#F6F6F6",
             panelBackgroundHex: "#FFFFFF",
             textHex: "#262626",
@@ -46,19 +48,30 @@ public struct ReaderTheme: Equatable {
             texture: .none
         ),
         ReaderTheme(
-            id: .linen,
-            displayName: "羊皮纸",
-            backgroundHex: "#FAF0E6",
-            panelBackgroundHex: "#FCF7F2",
-            textHex: "#302303",
-            secondaryTextHex: "#8C7654",
-            highlightHex: "#B8860B",
-            isDark: false,
+            id: .night,
+            displayName: "夜间",
+            backgroundHex: "#1A1A1A",
+            panelBackgroundHex: "#262626",
+            textHex: "#B2B2B2",
+            secondaryTextHex: "#7F7F7F",
+            highlightHex: "#FF4D55",
+            isDark: true,
+            texture: .none
+        ),
+        ReaderTheme(
+            id: .dark,
+            displayName: "雅黑",
+            backgroundHex: "#000000",
+            panelBackgroundHex: "#1A1A1A",
+            textHex: "#B2B2B2",
+            secondaryTextHex: "#7F7F7F",
+            highlightHex: "#FF4D55",
+            isDark: true,
             texture: .none
         ),
         ReaderTheme(
             id: .jade,
-            displayName: "护眼绿",
+            displayName: "青瓷",
             backgroundHex: "#D2E4D2",
             panelBackgroundHex: "#E4EFE4",
             textHex: "#132013",
@@ -68,20 +81,9 @@ public struct ReaderTheme: Equatable {
             texture: .none
         ),
         ReaderTheme(
-            id: .kraft,
-            displayName: "牛皮纸",
-            backgroundHex: "#C9B282",
-            panelBackgroundHex: "#CCB992",
-            textHex: "#302303",
-            secondaryTextHex: "#6F5830",
-            highlightHex: "#986600",
-            isDark: false,
-            texture: .kraftPaper
-        ),
-        ReaderTheme(
             id: .wood,
-            displayName: "古木卷",
-            backgroundHex: "#D2A679",
+            displayName: "木纹",
+            backgroundHex: "#E7CAA2",
             panelBackgroundHex: "#D5B890",
             textHex: "#302303",
             secondaryTextHex: "#6D4B28",
@@ -90,8 +92,19 @@ public struct ReaderTheme: Equatable {
             texture: .warmWood
         ),
         ReaderTheme(
+            id: .kraft,
+            displayName: "牛皮纸",
+            backgroundHex: "#D8C6A3",
+            panelBackgroundHex: "#CCB992",
+            textHex: "#302303",
+            secondaryTextHex: "#6F5830",
+            highlightHex: "#986600",
+            isDark: false,
+            texture: .kraftPaper
+        ),
+        ReaderTheme(
             id: .plum,
-            displayName: "樱花粉",
+            displayName: "梅子",
             backgroundHex: "#FFE4E1",
             panelBackgroundHex: "#FFF1F0",
             textHex: "#330500",
@@ -101,32 +114,32 @@ public struct ReaderTheme: Equatable {
             texture: .none
         ),
         ReaderTheme(
+            id: .linen,
+            displayName: "亚麻",
+            backgroundHex: "#FAF0E6",
+            panelBackgroundHex: "#FCF7F2",
+            textHex: "#302303",
+            secondaryTextHex: "#8C7654",
+            highlightHex: "#B8860B",
+            isDark: false,
+            texture: .none
+        ),
+        ReaderTheme(
             id: .pureWhite,
-            displayName: "纯净白",
+            displayName: "纯白",
             backgroundHex: "#FFFFFF",
             panelBackgroundHex: "#F6F6F6",
             textHex: "#000000",
-            secondaryTextHex: "#555555",
+            secondaryTextHex: "#333333",
             highlightHex: "#E5353E",
             isDark: false,
             texture: .none
         ),
         ReaderTheme(
-            id: .dark,
-            displayName: "暗夜黑",
-            backgroundHex: "#000000",
-            panelBackgroundHex: "#1A1A1A",
-            textHex: "#B2B2B2",
-            secondaryTextHex: "#707070",
-            highlightHex: "#FF4D55",
-            isDark: true,
-            texture: .none
-        ),
-        ReaderTheme(
             id: .darkGreen,
-            displayName: "墨绿夜",
+            displayName: "墨绿",
             backgroundHex: "#000000",
-            panelBackgroundHex: "#061613",
+            panelBackgroundHex: "#01110F",
             textHex: "#229975",
             secondaryTextHex: "#176B52",
             highlightHex: "#19AB7F",
@@ -214,7 +227,7 @@ private final class ReaderTextureCache {
 
     func textureImage(for theme: ReaderTheme) -> UIImage {
         if let existing = cache[theme.id] { return existing }
-        let size = CGSize(width: 128, height: 128)
+        let size = CGSize(width: 160, height: 160)
         let renderer = UIGraphicsImageRenderer(size: size)
         let image = renderer.image { ctx in
             let cg = ctx.cgContext
@@ -228,44 +241,59 @@ private final class ReaderTextureCache {
             }
 
             if theme.texture == .kraftPaper {
+                // Soft warm parchment mottling clouds
+                for _ in 0..<28 {
+                    let cx = nextRand() * size.width
+                    let cy = nextRand() * size.height
+                    let rad = 16 + nextRand() * 28
+                    let isDarkPatch = nextRand() > 0.45
+                    let patchColor = isDarkPatch
+                        ? UIColor(red: 0.42, green: 0.30, blue: 0.12, alpha: 0.022)
+                        : UIColor(red: 1.0, green: 0.98, blue: 0.92, alpha: 0.032)
+                    cg.setFillColor(patchColor.cgColor)
+                    cg.fillEllipse(in: CGRect(x: cx - rad, y: cy - rad, width: rad * 2, height: rad * 2))
+                }
                 // Fine organic paper speckles
-                for _ in 0..<700 {
+                for _ in 0..<850 {
                     let x = nextRand() * size.width
                     let y = nextRand() * size.height
-                    let r = 0.5 + nextRand() * 1.4
+                    let r = 0.5 + nextRand() * 1.2
                     let isDarkDot = nextRand() > 0.45
                     let color = isDarkDot
-                        ? UIColor.black.withAlphaComponent(0.03 + nextRand() * 0.03)
-                        : UIColor.white.withAlphaComponent(0.04 + nextRand() * 0.03)
+                        ? UIColor(red: 0.35, green: 0.25, blue: 0.10, alpha: 0.025 + nextRand() * 0.028)
+                        : UIColor.white.withAlphaComponent(0.03 + nextRand() * 0.028)
                     cg.setFillColor(color.cgColor)
                     cg.fillEllipse(in: CGRect(x: x, y: y, width: r, height: r))
                 }
                 // Delicate paper fibers
                 cg.setLineWidth(0.5)
-                for _ in 0..<45 {
+                for _ in 0..<50 {
                     let x = nextRand() * size.width
                     let y = nextRand() * size.height
-                    let len = 4 + nextRand() * 10
+                    let len = 4 + nextRand() * 9
                     let angle = nextRand() * .pi * 2
-                    cg.setStrokeColor(UIColor.black.withAlphaComponent(0.035).cgColor)
+                    cg.setStrokeColor(UIColor(red: 0.35, green: 0.24, blue: 0.10, alpha: 0.032).cgColor)
                     cg.move(to: CGPoint(x: x, y: y))
                     cg.addLine(to: CGPoint(x: x + cos(angle) * len, y: y + sin(angle) * len))
                     cg.strokePath()
                 }
             } else if theme.texture == .warmWood {
-                // Subtle horizontal warm wood grain bands
-                for y in stride(from: CGFloat(0), to: size.height, by: 2) {
-                    let alpha = 0.015 + nextRand() * 0.03
-                    let color = nextRand() > 0.5
-                        ? UIColor.black.withAlphaComponent(alpha)
-                        : UIColor.white.withAlphaComponent(alpha * 0.8)
+                // Subtle vertical natural wood grain streaks matching Qidian's light wood theme
+                for x in stride(from: CGFloat(0), to: size.width, by: 2.0) {
+                    let alpha = 0.012 + nextRand() * 0.026
+                    let isWarmDark = nextRand() > 0.42
+                    let color = isWarmDark
+                        ? UIColor(red: 0.48, green: 0.30, blue: 0.10, alpha: alpha)
+                        : UIColor(red: 1.0, green: 0.96, blue: 0.88, alpha: alpha * 0.95)
                     cg.setStrokeColor(color.cgColor)
-                    cg.setLineWidth(1.0 + nextRand() * 1.2)
-                    cg.move(to: CGPoint(x: 0, y: y))
+                    cg.setLineWidth(1.0 + nextRand() * 1.6)
+                    let sway1 = (nextRand() - 0.5) * 2.4
+                    let sway2 = (nextRand() - 0.5) * 2.4
+                    cg.move(to: CGPoint(x: x, y: 0))
                     cg.addCurve(
-                        to: CGPoint(x: size.width, y: y),
-                        control1: CGPoint(x: size.width * 0.33, y: y + (nextRand() - 0.5) * 3.0),
-                        control2: CGPoint(x: size.width * 0.66, y: y + (nextRand() - 0.5) * 3.0)
+                        to: CGPoint(x: x, y: size.height),
+                        control1: CGPoint(x: x + sway1, y: size.height * 0.33),
+                        control2: CGPoint(x: x + sway2, y: size.height * 0.66)
                     )
                     cg.strokePath()
                 }

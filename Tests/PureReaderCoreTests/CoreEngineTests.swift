@@ -266,8 +266,12 @@ final class CoreEngineTests: XCTestCase {
     }
 
     func testThemePalettesAndNightToggle() {
-        XCTAssertEqual(ReaderTheme.allThemes.count, 9)
-        // Default theme must be Qidian's classic white (#F6F6F6 / #262626)
+        XCTAssertEqual(ReaderTheme.allThemes.count, 10)
+        XCTAssertEqual(
+            ReaderTheme.allThemes.map(\.displayName),
+            ["雅白", "夜间", "雅黑", "青瓷", "木纹", "牛皮纸", "梅子", "亚麻", "纯白", "墨绿"]
+        )
+        // Default theme must be 雅白 (#F6F6F6 / #262626)
         var settings = ReaderSettings.default
         XCTAssertEqual(settings.themeID, .white)
         XCTAssertEqual(settings.theme.backgroundHex, "#F6F6F6")
@@ -281,22 +285,27 @@ final class CoreEngineTests: XCTestCase {
         XCTAssertEqual(PageMarginPreset.allCases.map(\.padHorizontalInset), [24, 30, 36, 42, 54])
         XCTAssertEqual(PageMarginPreset.standard.displayName, "合适")
 
-        // Follow system dark mode switches cleanly between dark and last light theme
+        // Follow system dark mode switches cleanly between last dark theme (default 夜间 #1A1A1A) and last light theme
         settings.selectTheme(.jade)
         settings.followSystemDarkMode = true
         XCTAssertTrue(settings.applySystemDarkMode(isSystemDark: true))
-        XCTAssertEqual(settings.themeID, .dark)
-        XCTAssertEqual(settings.theme.backgroundHex, "#000000")
+        XCTAssertEqual(settings.themeID, .night)
+        XCTAssertEqual(settings.theme.backgroundHex, "#1A1A1A")
+        XCTAssertEqual(settings.theme.panelBackgroundHex, "#262626")
+        XCTAssertEqual(settings.theme.textHex, "#B2B2B2")
+        XCTAssertEqual(settings.theme.secondaryTextHex, "#7F7F7F")
         XCTAssertTrue(settings.applySystemDarkMode(isSystemDark: false))
         XCTAssertEqual(settings.themeID, .jade)
 
-        // Manual night toggle disables followSystemDarkMode and remembers last light theme
+        // Manual night toggle remembers chosen dark theme (e.g., 雅黑) and last light theme
+        settings.selectTheme(.dark)
+        XCTAssertEqual(settings.theme.backgroundHex, "#000000")
         settings.toggleNightMode()
         XCTAssertFalse(settings.followSystemDarkMode)
+        XCTAssertEqual(settings.themeID, .jade)
+        settings.toggleNightMode()
         XCTAssertEqual(settings.themeID, .dark)
         XCTAssertTrue(settings.theme.isDark)
-        settings.toggleNightMode()
-        XCTAssertEqual(settings.themeID, .jade)
     }
 
     func testWebDAVPropfindXMLParsingAndSyncKey() {

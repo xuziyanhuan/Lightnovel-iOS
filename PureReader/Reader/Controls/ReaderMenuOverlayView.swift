@@ -24,9 +24,8 @@ public final class ReaderMenuOverlayView: UIView {
     private let topSeparator = UIView()
     private let bottomSeparator = UIView()
 
-    // Top bar items
+    // Top bar items (Qidian-style minimal bar: back + bookmark, no book title)
     private let backButton = UIButton(type: .system)
-    private let titleLabel = UILabel()
     private let bookmarkButton = UIButton(type: .system)
 
     // Chapter progress preview bubble (shown while scrubbing slider)
@@ -36,7 +35,7 @@ public final class ReaderMenuOverlayView: UIView {
 
     // Bottom bar chapter slider row
     private let prevChapterButton = UIButton(type: .system)
-    private let chapterSlider = UISlider()
+    private let chapterSlider = ReaderSlider()
     private let nextChapterButton = UIButton(type: .system)
 
     // Bottom bar 3-tab pure action row: 目录 / 夜间(日间) / 设置
@@ -75,11 +74,6 @@ public final class ReaderMenuOverlayView: UIView {
         backButton.addTarget(self, action: #selector(onBack), for: .touchUpInside)
         topBar.addSubview(backButton)
 
-        titleLabel.font = UIFont.systemFont(ofSize: 15, weight: .medium)
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.textAlignment = .center
-        topBar.addSubview(titleLabel)
-
         bookmarkButton.setImage(UIImage(systemName: "bookmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)), for: .normal)
         bookmarkButton.addTarget(self, action: #selector(onBookmark), for: .touchUpInside)
         topBar.addSubview(bookmarkButton)
@@ -106,16 +100,42 @@ public final class ReaderMenuOverlayView: UIView {
         addSubview(bottomBar)
         bottomBar.addSubview(bottomSeparator)
 
-        prevChapterButton.setTitle("上一章", for: .normal)
-        prevChapterButton.titleLabel?.font = UIFont.systemFont(ofSize: 13)
+        let chevronConfig = UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)
+        var prevCfg = UIButton.Configuration.plain()
+        prevCfg.title = "上一章"
+        prevCfg.image = UIImage(systemName: "chevron.left", withConfiguration: chevronConfig)
+        prevCfg.imagePlacement = .leading
+        prevCfg.imagePadding = 3
+        prevCfg.contentInsets = .zero
+        prevCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = UIFont.systemFont(ofSize: 13)
+            return out
+        }
+        prevChapterButton.configuration = prevCfg
         prevChapterButton.addTarget(self, action: #selector(onPrevChapter), for: .touchUpInside)
 
-        nextChapterButton.setTitle("下一章", for: .normal)
-        nextChapterButton.titleLabel?.font = UIFont.systemFont(ofSize: 13)
+        var nextCfg = UIButton.Configuration.plain()
+        nextCfg.title = "下一章"
+        nextCfg.image = UIImage(systemName: "chevron.right", withConfiguration: chevronConfig)
+        nextCfg.imagePlacement = .trailing
+        nextCfg.imagePadding = 3
+        nextCfg.contentInsets = .zero
+        nextCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = UIFont.systemFont(ofSize: 13)
+            return out
+        }
+        nextChapterButton.configuration = nextCfg
         nextChapterButton.addTarget(self, action: #selector(onNextChapter), for: .touchUpInside)
 
-        chapterSlider.addTarget(self, action: #selector(onSliderChanged), for: .valueChanged)
-        chapterSlider.addTarget(self, action: #selector(onSliderFinished), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        chapterSlider.hapticInterval = 1.0
+        chapterSlider.onValueChanged = { [weak self] _ in
+            self?.onSliderChanged()
+        }
+        chapterSlider.onEditingEnded = { [weak self] _ in
+            self?.onSliderFinished()
+        }
 
         bottomBar.addSubview(prevChapterButton)
         bottomBar.addSubview(chapterSlider)
@@ -153,9 +173,9 @@ public final class ReaderMenuOverlayView: UIView {
         isBookmarked: Bool,
         theme: ReaderTheme
     ) {
+        _ = bookTitle
         self.chapters = chapters
         self.currentTheme = theme
-        titleLabel.text = bookTitle
 
         let bookmarkSymbol = isBookmarked ? "bookmark.fill" : "bookmark"
         bookmarkButton.setImage(UIImage(systemName: bookmarkSymbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17)), for: .normal)
@@ -181,17 +201,29 @@ public final class ReaderMenuOverlayView: UIView {
         bottomSeparator.backgroundColor = theme.separatorColor
 
         backButton.tintColor = theme.textColor
-        titleLabel.textColor = theme.textColor
 
-        prevChapterButton.setTitleColor(theme.textColor, for: .normal)
-        prevChapterButton.setTitleColor(theme.secondaryTextColor.withAlphaComponent(0.45), for: .disabled)
-        nextChapterButton.setTitleColor(theme.textColor, for: .normal)
-        nextChapterButton.setTitleColor(theme.secondaryTextColor.withAlphaComponent(0.45), for: .disabled)
+        prevChapterButton.tintColor = theme.textColor
+        nextChapterButton.tintColor = theme.textColor
+        prevChapterButton.configurationUpdateHandler = { [weak self] btn in
+            guard let self else { return }
+            btn.configuration?.baseForegroundColor = btn.isEnabled
+                ? self.currentTheme.textColor
+                : self.currentTheme.secondaryTextColor.withAlphaComponent(0.45)
+        }
+        nextChapterButton.configurationUpdateHandler = { [weak self] btn in
+            guard let self else { return }
+            btn.configuration?.baseForegroundColor = btn.isEnabled
+                ? self.currentTheme.textColor
+                : self.currentTheme.secondaryTextColor.withAlphaComponent(0.45)
+        }
+        prevChapterButton.setNeedsUpdateConfiguration()
+        nextChapterButton.setNeedsUpdateConfiguration()
 
-        chapterSlider.minimumTrackTintColor = theme.highlightColor
-        chapterSlider.maximumTrackTintColor = theme.separatorColor
+        chapterSlider.applyTheme(theme)
 
         previewBubble.backgroundColor = theme.panelBackgroundColor
+        previewBubble.layer.borderWidth = 0.5
+        previewBubble.layer.borderColor = theme.separatorColor.cgColor
         previewTitleLabel.textColor = theme.textColor
         previewPercentLabel.textColor = theme.secondaryTextColor
 
@@ -226,7 +258,6 @@ public final class ReaderMenuOverlayView: UIView {
         topSeparator.frame = CGRect(x: 0, y: topHeight - 0.5, width: bounds.width, height: 0.5)
         backButton.frame = CGRect(x: 8, y: topSafe + 3, width: 40, height: 40)
         bookmarkButton.frame = CGRect(x: bounds.width - 48, y: topSafe + 3, width: 40, height: 40)
-        titleLabel.frame = CGRect(x: 54, y: topSafe + 3, width: bounds.width - 108, height: 40)
 
         bottomBar.frame = CGRect(
             x: 0,
@@ -237,9 +268,9 @@ public final class ReaderMenuOverlayView: UIView {
         bottomSeparator.frame = CGRect(x: 0, y: 0, width: bounds.width, height: 0.5)
 
         let sliderRowY: CGFloat = 12
-        prevChapterButton.frame = CGRect(x: 12, y: sliderRowY, width: 52, height: 34)
-        nextChapterButton.frame = CGRect(x: bounds.width - 64, y: sliderRowY, width: 52, height: 34)
-        chapterSlider.frame = CGRect(x: 68, y: sliderRowY + 2, width: bounds.width - 136, height: 30)
+        prevChapterButton.frame = CGRect(x: 12, y: sliderRowY, width: 64, height: 34)
+        nextChapterButton.frame = CGRect(x: bounds.width - 76, y: sliderRowY, width: 64, height: 34)
+        chapterSlider.frame = CGRect(x: 84, y: sliderRowY, width: bounds.width - 168, height: 34)
 
         tabStack.frame = CGRect(x: 16, y: 54, width: bounds.width - 32, height: 52)
 
@@ -256,9 +287,12 @@ public final class ReaderMenuOverlayView: UIView {
 
     public func show(animated: Bool = true) {
         isHidden = false
-        isMenuVisible = false
-        layoutBars(visible: false)
-        dimView.alpha = 0
+        UIView.performWithoutAnimation {
+            self.isMenuVisible = false
+            self.layoutBars(visible: false)
+            self.dimView.alpha = 0
+            self.layoutIfNeeded()
+        }
 
         isMenuVisible = true
         let animations = {
@@ -266,13 +300,19 @@ public final class ReaderMenuOverlayView: UIView {
             self.layoutBars(visible: true)
         }
         if animated {
-            UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseOut], animations: animations)
+            // Mirrors QDReaderSettingViewController.qd_show: 0.30s easeOut
+            UIView.animate(
+                withDuration: 0.30,
+                delay: 0,
+                options: [.curveEaseOut, .beginFromCurrentState],
+                animations: animations
+            )
         } else {
             animations()
         }
     }
 
-    public func hide(animated: Bool = true, completion: (() -> Void)? = nil) {
+    public func hide(animated: Bool = true, duration: TimeInterval = 0.40, completion: (() -> Void)? = nil) {
         isMenuVisible = false
         previewBubble.alpha = 0
         let animations = {
@@ -280,8 +320,16 @@ public final class ReaderMenuOverlayView: UIView {
             self.layoutBars(visible: false)
         }
         if animated {
-            UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseIn], animations: animations) { _ in
-                self.isHidden = true
+            // Mirrors QDReaderSettingViewController.qd_hideWithCompletion: 0.40s easeInOut
+            UIView.animate(
+                withDuration: duration,
+                delay: 0,
+                options: [.curveEaseInOut, .beginFromCurrentState],
+                animations: animations
+            ) { _ in
+                if !self.isMenuVisible {
+                    self.isHidden = true
+                }
                 completion?()
             }
         } else {
