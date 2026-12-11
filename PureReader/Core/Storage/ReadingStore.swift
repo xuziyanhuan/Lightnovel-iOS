@@ -13,6 +13,7 @@ public final class ReadingStore {
     private let lock = NSRecursiveLock()
     private var cachedProgressMap: [String: ReadingProgress]?
     private var cachedBookmarksMap: [String: [Bookmark]]?
+    private var cachedDeletedBookmarksMap: [String: [BookmarkDeletion]]?
 
     private enum Keys {
         static let settings = "PureReader.Settings.v4"
@@ -20,6 +21,7 @@ public final class ReadingStore {
         static let library = "PureReader.Library.v1"
         static let progressMap = "PureReader.ProgressMap.v1"
         static let bookmarksMap = "PureReader.BookmarksMap.v1"
+        static let deletedBookmarksMap = "PureReader.DeletedBookmarksMap.v1"
         static let webdavConfig = "PureReader.WebDAVConfig.v1"
         static let webdavPassword = "PureReader.WebDAVPassword.v1"
         static let pendingSyncQueue = "PureReader.PendingSyncQueue.v1"
@@ -443,6 +445,10 @@ public final class ReadingStore {
         bookmarksMap.removeValue(forKey: book.id)
         bookmarksMap.removeValue(forKey: book.syncKey)
         saveBookmarksMap(bookmarksMap)
+        var deletedMap = loadDeletedBookmarksMap()
+        deletedMap.removeValue(forKey: book.id)
+        deletedMap.removeValue(forKey: book.syncKey)
+        saveDeletedBookmarksMap(deletedMap)
     }
 
     public func markBookOpened(_ bookId: String) {
@@ -515,24 +521,102 @@ public final class ReadingStore {
     public func addBookmark(_ bookmark: Bookmark, syncKey: String? = nil) {
         var map = loadBookmarksMap()
         var list = map[bookmark.bookId] ?? (syncKey.flatMap { map[$0] } ?? [])
-        list.removeAll { $0.chapterIndex == bookmark.chapterIndex && abs($0.characterOffset - bookmark.characterOffset) < 20 }
+        let replaced = list.filter {
+            $0.id != bookmark.id && $0.chapterIndex == bookmark.chapterIndex && abs($0.characterOffset - bookmark.characterOffset) < 20
+        }
+        list.removeAll { $0.id == bookmark.id || ($0.chapterIndex == bookmark.chapterIndex && abs($0.characterOffset - bookmark.characterOffset) < 20) }
         list.insert(bookmark, at: 0)
         map[bookmark.bookId] = list
         if let key = syncKey, key != bookmark.bookId {
             map[key] = list
         }
         saveBookmarksMap(map)
+
+        if !replaced.isEmpty {
+            let replacedAt = bookmark.createdAt.addingTimeInterval(-0.001)
+            for old in replaced {
+                recordBookmarkDeletion(
+                    BookmarkDeletion(
+                        id: old.id,
+                        chapterIndex: old.chapterIndex,
+                        characterOffset: old.characterOffset,
+                        deletedAt: replacedAt
+                    ),
+                    bookId: bookmark.bookId,
+                    syncKey: syncKey
+                )
+            }
+        }
     }
 
-    public func removeBookmark(id: String, bookId: String, syncKey: String? = nil) {
+    public func removeBookmark(id: String, bookId: String, syncKey: String? = nil, deletedAt: Date = Date()) {
         var map = loadBookmarksMap()
         var list = map[bookId] ?? (syncKey.flatMap { map[$0] } ?? [])
+        let removed = list.first { $0.id == id }
         list.removeAll { $0.id == id }
         map[bookId] = list
         if let key = syncKey, key != bookId {
             map[key] = list
         }
         saveBookmarksMap(map)
+
+        let effectiveDeletedAt: Date
+        if let removed, deletedAt <= removed.createdAt {
+            effectiveDeletedAt = removed.createdAt.addingTimeInterval(0.001)
+        } else {
+            effectiveDeletedAt = deletedAt
+        }
+        recordBookmarkDeletion(
+            BookmarkDeletion(
+                id: id,
+                chapterIndex: removed?.chapterIndex,
+                characterOffset: removed?.characterOffset,
+                deletedAt: effectiveDeletedAt
+            ),
+            bookId: bookId,
+            syncKey: syncKey
+        )
+    }
+
+    public func loadDeletedBookmarks(for bookId: String, syncKey: String? = nil) -> [BookmarkDeletion] {
+        let map = loadDeletedBookmarksMap()
+        let primary = map[bookId] ?? []
+        if let key = syncKey, key != bookId, let secondary = map[key], !secondary.isEmpty {
+            var byId: [String: BookmarkDeletion] = [:]
+            for item in primary + secondary {
+                if let existing = byId[item.id] {
+                    if item.deletedAt > existing.deletedAt { byId[item.id] = item }
+                } else {
+                    byId[item.id] = item
+                }
+            }
+            return Array(byId.values).sorted { $0.deletedAt > $1.deletedAt }
+        }
+        return primary.sorted { $0.deletedAt > $1.deletedAt }
+    }
+
+    public func replaceDeletedBookmarks(_ deletions: [BookmarkDeletion], for bookId: String, syncKey: String? = nil) {
+        var map = loadDeletedBookmarksMap()
+        map[bookId] = deletions
+        if let key = syncKey, key != bookId {
+            map[key] = deletions
+        }
+        saveDeletedBookmarksMap(map)
+    }
+
+    private func recordBookmarkDeletion(_ deletion: BookmarkDeletion, bookId: String, syncKey: String? = nil) {
+        var map = loadDeletedBookmarksMap()
+        var list = map[bookId] ?? (syncKey.flatMap { map[$0] } ?? [])
+        list.removeAll { $0.id == deletion.id }
+        list.insert(deletion, at: 0)
+        if list.count > 500 {
+            list = Array(list.prefix(500))
+        }
+        map[bookId] = list
+        if let key = syncKey, key != bookId {
+            map[key] = list
+        }
+        saveDeletedBookmarksMap(map)
     }
 
     public func findBookmark(bookId: String, syncKey: String? = nil, chapterIndex: Int, range: NSRange) -> Bookmark? {
@@ -562,6 +646,28 @@ public final class ReadingStore {
         lock.unlock()
         if let data = try? JSONEncoder().encode(map) {
             defaults.set(data, forKey: Keys.bookmarksMap)
+        }
+    }
+
+    private func loadDeletedBookmarksMap() -> [String: [BookmarkDeletion]] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = cachedDeletedBookmarksMap { return cached }
+        guard let data = defaults.data(forKey: Keys.deletedBookmarksMap),
+              let map = try? JSONDecoder().decode([String: [BookmarkDeletion]].self, from: data) else {
+            cachedDeletedBookmarksMap = [:]
+            return [:]
+        }
+        cachedDeletedBookmarksMap = map
+        return map
+    }
+
+    private func saveDeletedBookmarksMap(_ map: [String: [BookmarkDeletion]]) {
+        lock.lock()
+        cachedDeletedBookmarksMap = map
+        lock.unlock()
+        if let data = try? JSONEncoder().encode(map) {
+            defaults.set(data, forKey: Keys.deletedBookmarksMap)
         }
     }
 }

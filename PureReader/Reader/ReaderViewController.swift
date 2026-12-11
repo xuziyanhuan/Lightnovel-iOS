@@ -305,7 +305,7 @@ public final class ReaderViewController: UIViewController {
             vertical.cacheManagerProvider = { [weak self] in self?.cacheManager }
             vertical.bookmarkChecker = { [weak self] chapterIndex, range in
                 guard let self else { return false }
-                return self.store.findBookmark(bookId: self.book.id, chapterIndex: chapterIndex, range: range) != nil
+                return self.store.findBookmark(bookId: self.book.id, syncKey: self.book.syncKey, chapterIndex: chapterIndex, range: range) != nil
             }
             vertical.onBackTapped = { [weak self] in
                 guard let self else { return }
@@ -529,6 +529,7 @@ public final class ReaderViewController: UIViewController {
                     self.showToast("已同步云端进度 · \(chName)")
                 } else if result.bookmarksMerged {
                     self.flipContainer?.reloadCurrentAppearance()
+                    self.refreshMenuIfVisible()
                 }
             }
         }
@@ -802,6 +803,7 @@ extension ReaderViewController: CatalogDrawerDelegate {
         store.removeBookmark(id: bookmark.id, bookId: book.id, syncKey: book.syncKey)
         syncManager.schedulePushBookState(for: book, immediate: true)
         flipContainer?.reloadCurrentAppearance()
+        refreshMenuIfVisible()
     }
 }
 #endif

@@ -125,6 +125,55 @@ public final class Wenku8BrowserViewController: UIViewController, WKNavigationDe
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
 
+        // Wenku8's search form uses `<form method="post" action="/so.php" target="_blank">`.
+        // In WKWebView, `target="_blank"` POST submissions route through `createWebViewWith` where
+        // WebKit strips `httpBody` if loaded manually, causing `/so.php` to receive an empty GET
+        // and return a blank 200 white screen. Rewriting form targets to `_self` lets WebKit submit
+        // the native GBK-encoded POST body intact inside the main frame and follow the 302 redirect.
+        let sameTabFormScript = """
+        (function() {
+            function rewriteFormTarget(form) {
+                if (!form || !form.getAttribute) return;
+                var t = (form.getAttribute('target') || '').toLowerCase();
+                if (t === '_blank' || t === '_new') {
+                    form.setAttribute('target', '_self');
+                }
+            }
+            function normalizeAll(root) {
+                if (!root || !root.querySelectorAll) return;
+                var forms = root.querySelectorAll('form[target]');
+                for (var i = 0; i < forms.length; i++) {
+                    rewriteFormTarget(forms[i]);
+                }
+            }
+            normalizeAll(document);
+            document.addEventListener('DOMContentLoaded', function() { normalizeAll(document); });
+            document.addEventListener('submit', function(e) { rewriteFormTarget(e.target); }, true);
+            document.addEventListener('click', function(e) {
+                var el = e.target;
+                while (el && el.tagName !== 'BUTTON' && el.tagName !== 'INPUT') {
+                    el = el.parentElement;
+                }
+                if (el) {
+                    var ft = (el.getAttribute('formtarget') || '').toLowerCase();
+                    if (ft === '_blank' || ft === '_new') {
+                        el.setAttribute('formtarget', '_self');
+                    }
+                    if (el.form) rewriteFormTarget(el.form);
+                }
+            }, true);
+            if (window.HTMLFormElement && HTMLFormElement.prototype.submit) {
+                var origSubmit = HTMLFormElement.prototype.submit;
+                HTMLFormElement.prototype.submit = function() {
+                    rewriteFormTarget(this);
+                    return origSubmit.call(this);
+                };
+            }
+        })();
+        """
+        let userScript = WKUserScript(source: sameTabFormScript, injectionTime: .atDocumentEnd, forMainFrameOnly: false)
+        config.userContentController.addUserScript(userScript)
+
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -612,9 +661,9 @@ public final class Wenku8BrowserViewController: UIViewController, WKNavigationDe
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        // Handle target="_blank" links cleanly inside the same WebView
-        if navigationAction.targetFrame == nil, let url = navigationAction.request.url {
-            webView.load(URLRequest(url: url))
+        // Handle target="_blank" links cleanly inside the same WebView while preserving method/headers
+        if navigationAction.targetFrame == nil, navigationAction.request.url != nil {
+            webView.load(navigationAction.request)
         }
         return nil
     }

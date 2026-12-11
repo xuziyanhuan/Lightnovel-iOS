@@ -195,3 +195,24 @@ public struct Bookmark: Codable, Identifiable, Equatable {
         self.createdAt = createdAt
     }
 }
+
+/// Tombstone recording a deleted bookmark so WebDAV bidirectional sync propagates
+/// deletions to the cloud and across devices instead of resurrecting deleted bookmarks.
+public struct BookmarkDeletion: Codable, Equatable {
+    public let id: String
+    public let chapterIndex: Int?
+    public let characterOffset: Int?
+    public let deletedAt: Date
+
+    public init(
+        id: String,
+        chapterIndex: Int? = nil,
+        characterOffset: Int? = nil,
+        deletedAt: Date = Date()
+    ) {
+        self.id = id
+        self.chapterIndex = chapterIndex
+        self.characterOffset = characterOffset
+        self.deletedAt = deletedAt
+    }
+}

@@ -73,6 +73,7 @@ public final class VerticalScrollContainer: UIViewController, PageFlipContainer,
         tableView.contentInsetAdjustmentBehavior = .never
         tableView.dataSource = self
         tableView.delegate = self
+        tableView.scrollsToTop = false
         tableView.register(VerticalSliceCell.self, forCellReuseIdentifier: VerticalSliceCell.reuseID)
         tableView.register(VerticalIllustrationCell.self, forCellReuseIdentifier: VerticalIllustrationCell.reuseID)
         view.addSubview(tableView)
@@ -253,6 +254,10 @@ public final class VerticalScrollContainer: UIViewController, PageFlipContainer,
             isProgrammaticTapScroll = false
             commitSettledPosition()
         }
+    }
+
+    public func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        false
     }
 
     public func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {

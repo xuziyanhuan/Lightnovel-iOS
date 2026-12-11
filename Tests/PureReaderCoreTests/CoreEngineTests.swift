@@ -489,6 +489,110 @@ final class CoreEngineTests: XCTestCase {
         XCTAssertTrue(storeC.loadBooks().isEmpty)
     }
 
+    func testWebDAVBookmarkDeletionPropagationAndReAdd() async throws {
+        MockWebDAVURLProtocol.reset()
+        let sessionCfg = URLSessionConfiguration.ephemeral
+        sessionCfg.protocolClasses = [MockWebDAVURLProtocol.self]
+        let mockSession = URLSession(configuration: sessionCfg)
+
+        let davCfg = WebDAVConfig(
+            serverURL: "https://dav.example.com/dav",
+            remoteDirectory: "/PureReader",
+            username: "reader",
+            isEnabled: true,
+            autoSyncProgress: true,
+            autoSyncSettings: true,
+            autoUploadBooks: true,
+            lastSyncDate: nil
+        )
+
+        // Setup Device A & Device B sharing the same mock WebDAV server
+        let suiteA = "PureReaderBMDelA.\(UUID().uuidString)"
+        let defaultsA = UserDefaults(suiteName: suiteA)!
+        let dirA = FileManager.default.temporaryDirectory.appendingPathComponent("bmDelA_\(UUID().uuidString)")
+        let storeA = ReadingStore(defaults: defaultsA, baseDirectory: dirA)
+        let suiteB = "PureReaderBMDelB.\(UUID().uuidString)"
+        let defaultsB = UserDefaults(suiteName: suiteB)!
+        let dirB = FileManager.default.temporaryDirectory.appendingPathComponent("bmDelB_\(UUID().uuidString)")
+        let storeB = ReadingStore(defaults: defaultsB, baseDirectory: dirB)
+        defer {
+            defaultsA.removePersistentDomain(forName: suiteA)
+            defaultsB.removePersistentDomain(forName: suiteB)
+            try? FileManager.default.removeItem(at: dirA)
+            try? FileManager.default.removeItem(at: dirB)
+        }
+        storeA.saveWebDAVConfig(davCfg)
+        storeB.saveWebDAVConfig(davCfg)
+
+        let syncA = WebDAVSyncManager(store: storeA)
+        syncA.clientFactory = { cfg, _ in
+            try WebDAVClient(serverURL: cfg.normalizedServerURLString, username: cfg.username, password: "secret", session: mockSession)
+        }
+        let syncB = WebDAVSyncManager(store: storeB)
+        syncB.clientFactory = { cfg, _ in
+            try WebDAVClient(serverURL: cfg.normalizedServerURLString, username: cfg.username, password: "secret", session: mockSession)
+        }
+
+        // Import book on Device A and add two bookmarks
+        let srcURL = dirA.appendingPathComponent("bm_test.txt")
+        try FileManager.default.createDirectory(at: dirA, withIntermediateDirectories: true)
+        try "第一章 起点\n内容一。\n\n第二章 续章\n内容二。".data(using: .utf8)!.write(to: srcURL)
+        let bookA = try storeA.importBook(from: srcURL)
+
+        let t0 = Date(timeIntervalSinceNow: -120)
+        let bm1 = Bookmark(id: "bm-1", bookId: bookA.id, chapterIndex: 0, chapterTitle: "第一章 起点", characterOffset: 10, snippet: "内容一", createdAt: t0)
+        let bm2 = Bookmark(id: "bm-2", bookId: bookA.id, chapterIndex: 1, chapterTitle: "第二章 续章", characterOffset: 12, snippet: "内容二", createdAt: t0.addingTimeInterval(5))
+        storeA.addBookmark(bm1, syncKey: bookA.syncKey)
+        storeA.addBookmark(bm2, syncKey: bookA.syncKey)
+
+        // Sync A -> Cloud -> B
+        _ = try await syncA.performFullSync()
+        _ = try await syncB.performFullSync()
+        let bookB = try XCTUnwrap(storeB.loadBooks().first(where: { $0.syncKey == bookA.syncKey }))
+        XCTAssertEqual(Set(storeB.loadBookmarks(for: bookB.id, syncKey: bookB.syncKey).map(\.id)), ["bm-1", "bm-2"])
+
+        // 1. Delete bm-1 on Device A and sync -> cloud must remove bm-1 and NOT resurrect it on Device A
+        storeA.removeBookmark(id: "bm-1", bookId: bookA.id, syncKey: bookA.syncKey, deletedAt: t0.addingTimeInterval(30))
+        _ = try await syncA.performFullSync()
+        XCTAssertEqual(storeA.loadBookmarks(for: bookA.id, syncKey: bookA.syncKey).map(\.id), ["bm-2"])
+
+        // Pull again on Device A -> still deleted!
+        let pullAgainA = await syncA.pullBookStateIfEnabled(for: bookA)
+        XCTAssertEqual(pullAgainA?.bookmarksMerged, false)
+        XCTAssertEqual(storeA.loadBookmarks(for: bookA.id, syncKey: bookA.syncKey).map(\.id), ["bm-2"])
+
+        // 2. Device B pulls -> bm-1 must be deleted on Device B too!
+        let pullB = await syncB.pullBookStateIfEnabled(for: bookB)
+        XCTAssertEqual(pullB?.bookmarksMerged, true)
+        XCTAssertEqual(storeB.loadBookmarks(for: bookB.id, syncKey: bookB.syncKey).map(\.id), ["bm-2"])
+
+        // 3. Verify legacy CloudBookState JSON (without `deletedBookmarks` field) decodes cleanly
+        let legacyJSON = """
+        {"syncKey":"\(bookA.syncKey)","bookmarks":[{"id":"bm-legacy","bookId":"\(bookA.id)","chapterIndex":0,"chapterTitle":"第一章","characterOffset":0,"snippet":"旧书签","createdAt":"2026-01-01T00:00:00Z"}],"updatedAt":"2026-01-01T00:00:00Z"}
+        """.data(using: .utf8)!
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let decodedLegacy = try dec.decode(CloudBookState.self, from: legacyJSON)
+        XCTAssertEqual(decodedLegacy.bookmarks.map(\.id), ["bm-legacy"])
+        XCTAssertTrue(decodedLegacy.deletedBookmarks.isEmpty)
+
+        // 4. Re-add a brand new bookmark at the EXACT same position as deleted bm-1 (newer timestamp)
+        let bm1Readded = Bookmark(
+            id: "bm-1-new",
+            bookId: bookB.id,
+            chapterIndex: 0,
+            chapterTitle: "第一章 起点",
+            characterOffset: 10,
+            snippet: "内容一",
+            createdAt: t0.addingTimeInterval(60)
+        )
+        storeB.addBookmark(bm1Readded, syncKey: bookB.syncKey)
+        _ = try await syncB.performFullSync()
+        _ = try await syncA.performFullSync()
+        XCTAssertEqual(Set(storeA.loadBookmarks(for: bookA.id, syncKey: bookA.syncKey).map(\.id)), ["bm-1-new", "bm-2"])
+        XCTAssertEqual(Set(storeB.loadBookmarks(for: bookB.id, syncKey: bookB.syncKey).map(\.id)), ["bm-1-new", "bm-2"])
+    }
+
     func testWebDAVFailurePausesAutoSyncUntilManualOrRelaunch() async throws {
         MockWebDAVURLProtocol.reset()
         let sessionCfg = URLSessionConfiguration.ephemeral

@@ -215,6 +215,7 @@ public final class ReaderSettingsPanelView: UIView {
         mainPageView.addSubview(themeLabel)
 
         themeScrollView.showsHorizontalScrollIndicator = false
+        themeScrollView.scrollsToTop = false
         mainPageView.addSubview(themeScrollView)
 
         themeStack.axis = .horizontal
@@ -277,6 +278,7 @@ public final class ReaderSettingsPanelView: UIView {
 
         subContentScrollView.showsVerticalScrollIndicator = false
         subContentScrollView.delaysContentTouches = false
+        subContentScrollView.scrollsToTop = false
         subPageContainer.addSubview(subContentScrollView)
     }
 

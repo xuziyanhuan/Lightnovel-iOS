@@ -30,7 +30,31 @@ public struct CloudBookState: Codable, Equatable {
     public let syncKey: String
     public var progress: ReadingProgress?
     public var bookmarks: [Bookmark]
+    public var deletedBookmarks: [BookmarkDeletion]
     public var updatedAt: Date
+
+    public init(
+        syncKey: String,
+        progress: ReadingProgress?,
+        bookmarks: [Bookmark],
+        deletedBookmarks: [BookmarkDeletion] = [],
+        updatedAt: Date = Date()
+    ) {
+        self.syncKey = syncKey
+        self.progress = progress
+        self.bookmarks = bookmarks
+        self.deletedBookmarks = deletedBookmarks
+        self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        syncKey = try c.decode(String.self, forKey: .syncKey)
+        progress = try c.decodeIfPresent(ReadingProgress.self, forKey: .progress)
+        bookmarks = try c.decodeIfPresent([Bookmark].self, forKey: .bookmarks) ?? []
+        deletedBookmarks = try c.decodeIfPresent([BookmarkDeletion].self, forKey: .deletedBookmarks) ?? []
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .distantPast
+    }
 }
 
 public struct CloudSettingsEnvelope: Codable, Equatable {
@@ -71,6 +95,7 @@ public final class WebDAVSyncManager {
         let chapterIndex: Int?
         let characterOffset: Int?
         let bookmarkIds: [String]
+        let deletedBookmarkIds: [String]
     }
 
     private let stateLock = NSLock()
@@ -248,10 +273,12 @@ public final class WebDAVSyncManager {
     private func currentBookFingerprint(for book: Book) -> SyncedBookFingerprint {
         let progress = store.loadProgress(for: book.id, syncKey: book.syncKey)
         let bookmarks = store.loadBookmarks(for: book.id, syncKey: book.syncKey)
+        let deletions = store.loadDeletedBookmarks(for: book.id, syncKey: book.syncKey)
         return SyncedBookFingerprint(
             chapterIndex: progress?.chapterIndex,
             characterOffset: progress?.characterOffset,
-            bookmarkIds: bookmarks.map(\.id).sorted()
+            bookmarkIds: bookmarks.map(\.id).sorted(),
+            deletedBookmarkIds: deletions.map(\.id).sorted()
         )
     }
 
@@ -263,11 +290,17 @@ public final class WebDAVSyncManager {
         return last != current
     }
 
-    private func recordSyncedBookState(syncKey: String, progress: ReadingProgress?, bookmarks: [Bookmark]) {
+    private func recordSyncedBookState(
+        syncKey: String,
+        progress: ReadingProgress?,
+        bookmarks: [Bookmark],
+        deletedBookmarks: [BookmarkDeletion]
+    ) {
         let fp = SyncedBookFingerprint(
             chapterIndex: progress?.chapterIndex,
             characterOffset: progress?.characterOffset,
-            bookmarkIds: bookmarks.map(\.id).sorted()
+            bookmarkIds: bookmarks.map(\.id).sorted(),
+            deletedBookmarkIds: deletedBookmarks.map(\.id).sorted()
         )
         stateLock.lock()
         lastSyncedBookStates[syncKey] = fp
@@ -848,6 +881,7 @@ public final class WebDAVSyncManager {
         let prepared = store.ensureSyncKey(for: book)
         let localProgress = store.loadProgress(for: prepared.id, syncKey: prepared.syncKey)
         let localBookmarks = store.loadBookmarks(for: prepared.id, syncKey: prepared.syncKey)
+        let localDeletions = store.loadDeletedBookmarks(for: prepared.id, syncKey: prepared.syncKey)
         let path = bookStatePath(cfg, syncKey: prepared.syncKey)
 
         var remoteState: CloudBookState?
@@ -894,34 +928,30 @@ public final class WebDAVSyncManager {
             mergedProgress = nil
         }
 
-        // Merge bookmarks (union by id + chapter/offset dedup)
+        // Merge bookmark deletion tombstones (union by id, keep latest deletedAt, bounded to recent 180d / 500 entries)
         let remoteBookmarks = remoteState?.bookmarks ?? []
-        var mergedBookmarks = localBookmarks
-        var bookmarksChanged = false
-        for rbm in remoteBookmarks {
-            let exists = mergedBookmarks.contains {
-                $0.id == rbm.id || ($0.chapterIndex == rbm.chapterIndex && abs($0.characterOffset - rbm.characterOffset) < 20)
-            }
-            if !exists {
-                let normalized = Bookmark(
-                    id: rbm.id,
-                    bookId: prepared.id,
-                    chapterIndex: rbm.chapterIndex,
-                    chapterTitle: rbm.chapterTitle,
-                    characterOffset: rbm.characterOffset,
-                    snippet: rbm.snippet,
-                    createdAt: rbm.createdAt
-                )
-                mergedBookmarks.append(normalized)
-                bookmarksChanged = true
-            }
+        let remoteDeletions = remoteState?.deletedBookmarks ?? []
+        let mergedDeletions = Self.mergeBookmarkDeletions(local: localDeletions, remote: remoteDeletions)
+        let deletionsChanged = Set(mergedDeletions.map(\.id)) != Set(localDeletions.map(\.id))
+            || mergedDeletions.count != localDeletions.count
+        if deletionsChanged {
+            store.replaceDeletedBookmarks(mergedDeletions, for: prepared.id, syncKey: prepared.syncKey)
         }
+
+        // Merge active bookmarks (union of local + remote, minus any tombstoned bookmarks, deduped by id & chapter/offset)
+        let mergedBookmarks = Self.mergeBookmarks(
+            local: localBookmarks,
+            remote: remoteBookmarks,
+            deletions: mergedDeletions,
+            normalizedBookId: prepared.id
+        )
+        let bookmarksChanged = Set(mergedBookmarks.map(\.id)) != Set(localBookmarks.map(\.id))
+            || mergedBookmarks.count != localBookmarks.count
         if bookmarksChanged {
-            mergedBookmarks.sort { $0.createdAt > $1.createdAt }
             store.replaceBookmarks(mergedBookmarks, for: prepared.id, syncKey: prepared.syncKey)
         }
 
-        // Push merged state back to WebDAV only if progress position actually differs & is newer, or bookmarks changed
+        // Push merged state back to WebDAV if progress is newer, or active bookmarks / deletion tombstones differ from cloud
         let shouldUpload: Bool
         if let remote = remoteState {
             let positionChanged = mergedProgress?.chapterIndex != remote.progress?.chapterIndex
@@ -930,9 +960,11 @@ public final class WebDAVSyncManager {
                 && (mergedProgress?.updatedAt ?? .distantPast) > (remote.progress?.updatedAt ?? .distantPast).addingTimeInterval(1.0)
             let localBookmarkIds = Set(mergedBookmarks.map(\.id))
             let remoteBookmarkIds = Set(remote.bookmarks.map(\.id))
-            shouldUpload = localIsNewer || localBookmarkIds != remoteBookmarkIds
+            let localDeletionIds = Set(mergedDeletions.map(\.id))
+            let remoteDeletionIds = Set(remote.deletedBookmarks.map(\.id))
+            shouldUpload = localIsNewer || localBookmarkIds != remoteBookmarkIds || localDeletionIds != remoteDeletionIds
         } else {
-            shouldUpload = (mergedProgress != nil || !mergedBookmarks.isEmpty)
+            shouldUpload = (mergedProgress != nil || !mergedBookmarks.isEmpty || !mergedDeletions.isEmpty)
         }
 
         if shouldUpload {
@@ -940,6 +972,7 @@ public final class WebDAVSyncManager {
                 syncKey: prepared.syncKey,
                 progress: mergedProgress,
                 bookmarks: mergedBookmarks,
+                deletedBookmarks: mergedDeletions,
                 updatedAt: max(mergedProgress?.updatedAt ?? Date(), Date())
             )
             if let data = try? encoder.encode(outState) {
@@ -947,8 +980,80 @@ public final class WebDAVSyncManager {
             }
         }
 
-        recordSyncedBookState(syncKey: prepared.syncKey, progress: mergedProgress, bookmarks: mergedBookmarks)
+        recordSyncedBookState(
+            syncKey: prepared.syncKey,
+            progress: mergedProgress,
+            bookmarks: mergedBookmarks,
+            deletedBookmarks: mergedDeletions
+        )
         return BookStateSyncResult(remoteProgressApplied: appliedRemoteProgress, bookmarksMerged: bookmarksChanged)
+    }
+
+    private static func mergeBookmarkDeletions(
+        local: [BookmarkDeletion],
+        remote: [BookmarkDeletion],
+        now: Date = Date()
+    ) -> [BookmarkDeletion] {
+        let cutoff = now.addingTimeInterval(-180 * 24 * 3600)
+        var byId: [String: BookmarkDeletion] = [:]
+        for item in local + remote {
+            guard item.deletedAt >= cutoff else { continue }
+            if let existing = byId[item.id] {
+                if item.deletedAt > existing.deletedAt {
+                    byId[item.id] = item
+                }
+            } else {
+                byId[item.id] = item
+            }
+        }
+        let sorted = byId.values.sorted { $0.deletedAt > $1.deletedAt }
+        return sorted.count > 500 ? Array(sorted.prefix(500)) : sorted
+    }
+
+    private static func isBookmarkSuppressed(_ bm: Bookmark, by deletions: [BookmarkDeletion]) -> Bool {
+        for del in deletions {
+            if del.id == bm.id {
+                return true
+            }
+            if let ch = del.chapterIndex,
+               let off = del.characterOffset,
+               ch == bm.chapterIndex,
+               abs(off - bm.characterOffset) < 20,
+               del.deletedAt >= bm.createdAt {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func mergeBookmarks(
+        local: [Bookmark],
+        remote: [Bookmark],
+        deletions: [BookmarkDeletion],
+        normalizedBookId: String
+    ) -> [Bookmark] {
+        let candidates = (local + remote)
+            .filter { !isBookmarkSuppressed($0, by: deletions) }
+            .sorted { $0.createdAt > $1.createdAt }
+
+        var result: [Bookmark] = []
+        for bm in candidates {
+            let exists = result.contains {
+                $0.id == bm.id || ($0.chapterIndex == bm.chapterIndex && abs($0.characterOffset - bm.characterOffset) < 20)
+            }
+            if !exists {
+                result.append(Bookmark(
+                    id: bm.id,
+                    bookId: normalizedBookId,
+                    chapterIndex: bm.chapterIndex,
+                    chapterTitle: bm.chapterTitle,
+                    characterOffset: bm.characterOffset,
+                    snippet: bm.snippet,
+                    createdAt: bm.createdAt
+                ))
+            }
+        }
+        return result
     }
 
     private func fetchRemoteLibraryIndex(client: WebDAVClient, cfg: WebDAVConfig) async -> CloudLibraryIndex? {
